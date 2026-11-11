@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\BeautyProfile;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\Ticket;
 use App\Models\TicketMessage;
 use Illuminate\Support\Facades\Log;
@@ -18,13 +19,13 @@ class BeautyChatController extends Controller
 
     public function sendMessage(Request $request)
     {
-        set_time_limit(120);
+        set_time_limit(60);
 
         $request->validate([
             'message' => 'required|string',
         ]);
 
-        $user = auth()->user() ?? \App\Models\User::first();
+        $user = auth()->user() ;
         $userMessage = $request->input('message');
         $msgLower = strtolower($userMessage);
 
@@ -135,10 +136,28 @@ class BeautyChatController extends Controller
         }
 
         // ==========================================
-        // 3. GEMINI AI: AMBIL API KEY (BYPASS CACHE)
+        // 3. RETRIEVAL: AMBIL DATA DARI MYSQL (RAG)
+        // ==========================================
+        $profile = $user ? $user->beautyProfile : null;
+        $skinType = $profile->skin_type ?? 'sensitif';
+        $concerns = $profile->skin_concerns ?? 'kemerahan dan iritasi';
+        $allergies = $profile->allergies ?? 'fragrance';
+        $userName = $user ? $user->name : 'kak';
+
+        try {
+            $productsList = Product::all(['name', 'category', 'price', 'suitable_for', 'key_ingredients', 'description'])
+                ->map(function ($p) {
+                    $hargaFormatted = 'Rp ' . number_format($p->price, 0, ',', '.');
+                    return "- {$p->name} | Kategori: {$p->category} | Cocok: {$p->suitable_for} | Bahan: {$p->key_ingredients} | Harga: {$hargaFormatted} | Info: {$p->description}";
+                })->implode("\n");
+        } catch (\Exception $e) {
+            $productsList = "Dataset produk lokal sedang dimuat.";
+        }
+
+        // ==========================================
+        // 4. KONEKSI CEPAT KE GEMINI (SINGLE CALL)
         // ==========================================
         $apiKey = env('GEMINI_API_KEY') ?: config('gemini.api_key');
-
         if (empty($apiKey)) {
             $envPath = base_path('.env');
             if (file_exists($envPath)) {
@@ -155,97 +174,93 @@ class BeautyChatController extends Controller
             }
         }
 
-        if (empty($apiKey)) {
-            return response()->json([
-                'status' => 'error',
-                'reply'  => 'API Key Gemini belum disetel di file .env (GEMINI_API_KEY).',
-            ]);
-        }
+        $aiReply = null;
 
-        // ==========================================
-        // 4. GEMINI AI: GENERASI KONSULTASI MENGGUNAKAN GEMINI 3.8 FLASH
-        // ==========================================
-        $profile = $user ? $user->beautyProfile : null;
-        $skinType = $profile->skin_type ?? 'sensitif';
-        $concerns = $profile->skin_concerns ?? 'kemerahan dan iritasi';
-        $allergies = $profile->allergies ?? 'fragrance';
-        $userName = $user ? $user->name : 'Melda';
+        if (!empty($apiKey)) {
+            $systemInstruction = "Kamu adalah Beauty AI Butler, konsultan skincare cerdas untuk {$userName}.\n"
+                . "Profil Pengguna: Tipe Kulit={$skinType}, Masalah={$concerns}, Alergi={$allergies}.\n\n"
+                . "DATASET PRODUK INTERNAL SISTEM KAMI (MYSQL DATABASE):\n"
+                . "{$productsList}\n\n"
+                . "Aturan Jawaban:\n"
+                . "- WAJIB utamakan merekomendasikan produk dari DATASET PRODUK INTERNAL SISTEM KAMI di atas.\n"
+                . "- Jelaskan nama produk, alasan kecocokan, bahan aktif, dan rincian harga.\n"
+                . "- DILARANG memakai tanda bintang (* atau **). Gunakan teks biasa dan tanda strip (-).\n"
+                . "- Berikan catatan singkat untuk selalu patch test di bawah rahang sebelum pemakaian.";
 
-        $systemInstruction = "Kamu adalah Beauty AI Butler, asisten konsultasi skincare cerdas dan ramah untuk {$userName}.\n"
-            . "Profil Pengguna: Tipe Kulit={$skinType}, Masalah={$concerns}, Alergi Khusus={$allergies}.\n"
-            . "Instruksi Jawaban:\n"
-            . "- Langsung jawab pertanyaan pengguna secara mendalam, solutif, dan luwes layaknya konsultan kecantikan pribadi.\n"
-            . "- Rekomendasikan nama-nama produk kecantikan nyata yang aman dan mudah dibeli di Indonesia (seperti Somethinc, Skintific, Labore, Cetaphil, True to Skin, Skin Aqua, dll).\n"
-            . "- Rekomendasi WAJIB aman dari bahan pemicu alergi pengguna ({$allergies}).\n"
-            . "- DILARANG memakai format markdown bintang (* atau **) sama sekali. Gunakan teks polos biasa dan tanda strip (-) bila butuh daftar.\n"
-            . "- Beri pengingat singkat untuk melakukan patch test di area rahang sebelum penggunaan rutin.";
-
-        $requestBody = [
-            'contents' => [
-                [
-                    'role' => 'user',
-                    'parts' => [
-                        ['text' => $systemInstruction . "\n\nPertanyaan Pengguna: " . $userMessage]
+            $requestBody = [
+                'contents' => [
+                    [
+                        'role' => 'user',
+                        'parts' => [
+                            ['text' => $systemInstruction . "\n\nPertanyaan: " . $userMessage]
+                        ]
                     ]
+                ],
+                'generationConfig' => [
+                    'temperature'     => 0.7,
+                    'maxOutputTokens' => 4096,
                 ]
-            ],
-            'generationConfig' => [
-                'temperature'     => 0.7,
-                'maxOutputTokens' => 8192,
-            ]
-        ];
+            ];
 
-        // Model aktif terbaru dari Google
-        $models = [
-            'gemini-3.8-flash',
-            'gemini-3.6-flash',
-            'gemini-3.5-flash-lite'
-        ];
+            $tempPayloadFile = tempnam(sys_get_temp_dir(), 'gemini_payload_');
+            file_put_contents($tempPayloadFile, json_encode($requestBody, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            $escapedFile = escapeshellarg($tempPayloadFile);
 
-        $tempPayloadFile = tempnam(sys_get_temp_dir(), 'gemini_payload_');
-        file_put_contents($tempPayloadFile, json_encode($requestBody, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-        $escapedFile = escapeshellarg($tempPayloadFile);
-
-        $lastError = 'Server Google sedang mengalami kendala.';
-
-        foreach ($models as $currentModel) {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$currentModel}:generateContent?key=" . trim($apiKey);
+            // Coba 1 panggilan cepat dengan timeout ketat (2s connect, 4s max)
+            $model = 'gemini-2.5-flash';
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . trim($apiKey);
             $escapedUrl = escapeshellarg($url);
 
-            $command = "curl.exe -4 -k --connect-timeout 15 --max-time 120 -s -X POST {$escapedUrl} -H \"Content-Type: application/json\" --data-binary @{$escapedFile}";
+            $command = "curl.exe -4 -k --connect-timeout 2 --max-time 4 -s -X POST {$escapedUrl} -H \"Content-Type: application/json\" --data-binary @{$escapedFile}";
             $rawResponse = shell_exec($command);
 
             if (!empty($rawResponse)) {
                 $json = json_decode($rawResponse, true);
-
                 if (isset($json['candidates'][0]['content']['parts'][0]['text'])) {
-                    if (file_exists($tempPayloadFile)) {
-                        @unlink($tempPayloadFile);
-                    }
-
                     $aiReply = $json['candidates'][0]['content']['parts'][0]['text'];
-                    $cleanReply = str_replace(['**', '*'], '', $aiReply);
-
-                    return response()->json([
-                        'status' => 'success',
-                        'reply'  => trim($cleanReply),
-                    ]);
                 }
+            }
 
-                if (isset($json['error']['message'])) {
-                    $lastError = $json['error']['message'];
-                    continue;
-                }
+            if (file_exists($tempPayloadFile)) {
+                @unlink($tempPayloadFile);
             }
         }
 
-        if (file_exists($tempPayloadFile)) {
-            @unlink($tempPayloadFile);
+        // Jika respons AI sukses dan cepat didapat
+        if ($aiReply) {
+            $cleanReply = str_replace(['**', '*'], '', $aiReply);
+            return response()->json([
+                'status' => 'success',
+                'reply'  => trim($cleanReply),
+            ]);
         }
 
+        // ==========================================
+        // 5. RESPONS INSTAN LANGSUNG DARI MYSQL (FALLBACK)
+        // ==========================================
+        // Berjalan seketika jika koneksi Google lambat/timeout
+        $matchedProducts = Product::where('suitable_for', 'like', "%{$skinType}%")
+            ->orWhere('description', 'like', "%{$skinType}%")
+            ->take(3)
+            ->get();
+
+        if ($matchedProducts->isEmpty()) {
+            $matchedProducts = Product::take(3)->get();
+        }
+
+        $directReply = "Halo {$userName}! Berikut rekomendasi produk dari database katalog kami yang cocok untuk tipe kulit {$skinType}:\n\n";
+        foreach ($matchedProducts as $item) {
+            $directReply .= "- {$item->name} ({$item->category})\n";
+            $directReply .= "  Bahan Utama: {$item->key_ingredients}\n";
+            $directReply .= "  Kecocokan: {$item->suitable_for}\n";
+            $directReply .= "  Harga: Rp " . number_format($item->price, 0, ',', '.') . "\n";
+            $directReply .= "  Detail: {$item->description}\n\n";
+        }
+        $directReply .= "Pengingat: Selalu lakukan patch test di area bawah rahang selama 24 jam sebelum pemakaian rutin.";
+
         return response()->json([
-            'status' => 'error',
-            'reply'  => "Google API: " . $lastError,
+            'status' => 'success',
+            'reply'  => $directReply,
         ]);
     }
 
@@ -255,7 +270,7 @@ class BeautyChatController extends Controller
     }
 
     // ==========================================
-    // 5. METODE ADMIN HELPDESK & ESKALASI
+    // 6. METODE ADMIN HELPDESK & ESKALASI
     // ==========================================
     public function escalate(Request $request)
     {

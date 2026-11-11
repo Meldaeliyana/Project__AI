@@ -15,11 +15,15 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // User::factory(10)->create();
-
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+        // 1. Panggil seeder produk untuk mengisi 10 dataset skincare lokal
+        $this->call([
+            ProductSeeder::class,
         ]);
+
+        // 2. Buat atau perbarui test user jika belum ada
+        User::firstOrCreate(
+            ['email' => 'test@example.com'],
+            ['name' => 'Test User', 'password' => bcrypt('password')]
+        );
     }
 }
