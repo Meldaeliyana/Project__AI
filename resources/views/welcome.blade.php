@@ -295,7 +295,7 @@
 
     <!-- Footer -->
     <footer class="py-8 bg-blush-base text-center border-t border-rose-100">
-        <p class="text-xs text-gray-400">&copy; {{ date('Y') }} Beauty AI Butler. Built with Laravel 11 & Gemini AI.</p>
+        <p class="text-xs text-gray-400">&copy; {{ date('Y') }} Beauty AI Butler. Built with Laravel 11.</p>
         <p class="text-xs text-gray-400">&copy; Pengembang:Melda Eliyana.</p>
     </footer>
 

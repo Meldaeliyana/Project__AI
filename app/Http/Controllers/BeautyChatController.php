@@ -9,6 +9,8 @@ use App\Models\Product;
 use App\Models\Ticket;
 use App\Models\TicketMessage;
 use Illuminate\Support\Facades\Log;
+use App\Models\SkinGuide;
+use App\Models\SkincareFaq;
 
 class BeautyChatController extends Controller
 {
@@ -25,9 +27,63 @@ class BeautyChatController extends Controller
             'message' => 'required|string',
         ]);
 
-        $user = auth()->user() ;
+        $user = auth()->user();
         $userMessage = $request->input('message');
         $msgLower = strtolower($userMessage);
+
+        // ==========================================
+        // 0. SAPAAN & DAFTAR KEMAMPUAN BOT
+        // ==========================================
+        if (
+            str_contains($msgLower, 'bisa apa') || 
+            str_contains($msgLower, 'fitur') || 
+            str_contains($msgLower, 'bantu apa') ||
+            in_array(trim($msgLower), ['halo', 'hai', 'hi', 'p', 'pagi', 'siang', 'sore', 'malam'])
+        ) {
+            $userName = $user ? $user->name : 'Kak';
+            return response()->json([
+                'status' => 'success',
+                'reply'  => "Halo {$userName}! Aku Beauty AI Butler, asisten konsultasi skincare dan layanan pelanggan kamu. Berikut beberapa hal yang bisa aku bantu:\n\n"
+                    . "- Konsultasi & Deteksi Tipe Kulit: Membantu mengenali apakah kulitmu kering, berminyak, normal, kombinasi, atau sensitif.\n"
+                    . "- Rekomendasi Produk Skincare: Mencarikan cleanser, toner, serum, moisturizer, hingga sunscreen yang sesuai dengan kondisi kulitmu.\n"
+                    . "- Edukasi Skincare: Menjawab pertanyaan seputar urutan skincare pagi/malam, cara pakai retinol, bahan aktif yang tidak boleh digabung, hingga cara memperbaiki skin barrier.\n"
+                    . "- Pelacakan & Pembatalan Pesanan: Mengecek status pengiriman dan nomor resi paket kamu.\n"
+                    . "- Layanan Komplain (Helpdesk): Membuat tiket bantuan resmi jika pesanan rusak atau tidak sesuai.\n\n"
+                    . "Ada yang ingin kamu tanyakan atau konsultasikan sekarang?",
+            ]);
+        }
+
+        // ==========================================
+        // 0.5. AUTO-DETECT & SIMPAN TIPE KULIT SEMUA USER KE MYSQL
+        // ==========================================
+        if ($user) {
+            $detectedSkinType = null;
+            if (str_contains($msgLower, 'kombinasi')) {
+                $detectedSkinType = 'kombinasi';
+            } elseif (str_contains($msgLower, 'berminyak') || str_contains($msgLower, 'oily')) {
+                $detectedSkinType = 'berminyak';
+            } elseif (str_contains($msgLower, 'kering') || str_contains($msgLower, 'dry')) {
+                $detectedSkinType = 'kering';
+            } elseif (str_contains($msgLower, 'sensitif') || str_contains($msgLower, 'sensitive')) {
+                $detectedSkinType = 'sensitif';
+            } elseif (str_contains($msgLower, 'normal')) {
+                $detectedSkinType = 'normal';
+            }
+
+            // Simpan ke tabel beauty_profiles milik user yang sedang login
+            // (Hanya simpan jika user bukan sedang bertanya "kering, berminyak, atau normal?")
+            $isAskingOptions = str_contains($msgLower, 'atau') || str_contains($msgLower, 'apa ya');
+            if ($detectedSkinType && !$isAskingOptions) {
+                BeautyProfile::updateOrCreate(
+                    ['user_id' => $user->id],
+                    [
+                        'skin_type'     => $detectedSkinType,
+                        'skin_concerns' => $user->beautyProfile->skin_concerns ?? 'perawatan harian',
+                        'allergies'     => $user->beautyProfile->allergies ?? 'tidak ada',
+                    ]
+                );
+            }
+        }
 
         // ==========================================
         // 1. FITUR OMNIDESK: TIKET KOMPLAIN / HELPDESK
@@ -136,13 +192,63 @@ class BeautyChatController extends Controller
         }
 
         // ==========================================
+        // 2.5. FITUR KONSULTASI: DETEKSI TIPE KULIT (DARI MYSQL)
+        // ==========================================
+        if (
+            str_contains($msgLower, 'tipe kulit') || 
+            str_contains($msgLower, 'jenis kulit') || 
+            str_contains($msgLower, 'kulitku apa') || 
+            str_contains($msgLower, 'kulit aku apa') ||
+            str_contains($msgLower, 'cara tahu kulit')
+        ) {
+            $userName = $user ? $user->name : 'Kak';
+            $guides = SkinGuide::all();
+
+            $skinTestReply = "Halo {$userName}! Untuk mengetahui tipe kulitmu, lakukan tes 30 menit setelah mencuci muka (tanpa memakai skincare apa pun), lalu cocokkan dengan panduan berikut:\n\n";
+
+            foreach ($guides as $g) {
+                $skinTestReply .= "- {$g->skin_type}\n";
+                $skinTestReply .= "  Ciri-ciri: {$g->characteristics}\n";
+                $skinTestReply .= "  Saran Perawatan: {$g->care_tips}\n\n";
+            }
+
+            $skinTestReply .= "Dari ciri-ciri di atas, mana yang paling sesuai dengan kondisi wajahmu saat ini? Beri tahu aku ya agar langsung aku carikan produknya!";
+
+            return response()->json([
+                'status' => 'success',
+                'reply'  => $skinTestReply,
+            ]);
+        }
+
+        // ==========================================
+        // 2.6. FITUR KONSULTASI: EDUKASI & FAQ SKINCARE (DARI MYSQL)
+        // ==========================================
+        $matchedFaq = SkincareFaq::all()->first(function ($faq) use ($msgLower) {
+            $keywords = array_map('trim', explode(',', strtolower($faq->keywords)));
+            foreach ($keywords as $kw) {
+                if (!empty($kw) && str_contains($msgLower, $kw)) {
+                    return true;
+                }
+            }
+            return false;
+        });
+
+        if ($matchedFaq) {
+            $userName = $user ? $user->name : 'Kak';
+            return response()->json([
+                'status' => 'success',
+                'reply'  => "Halo {$userName}! Mengenai {$matchedFaq->topic}, berikut penjelasannya:\n\n{$matchedFaq->answer}\n\nAda keluhan kulit atau produk tertentu yang ingin kamu konsultasikan lagi?",
+            ]);
+        }
+
+        // ==========================================
         // 3. RETRIEVAL: AMBIL DATA DARI MYSQL (RAG)
         // ==========================================
         $profile = $user ? $user->beautyProfile : null;
-        $skinType = $profile->skin_type ?? 'sensitif';
+        $skinType = $profile->skin_type ?? 'semua jenis kulit';
         $concerns = $profile->skin_concerns ?? 'kemerahan dan iritasi';
         $allergies = $profile->allergies ?? 'fragrance';
-        $userName = $user ? $user->name : 'kak';
+        $userName = $user ? $user->name : 'Kak';
 
         try {
             $productsList = Product::all(['name', 'category', 'price', 'suitable_for', 'key_ingredients', 'description'])
@@ -235,6 +341,10 @@ class BeautyChatController extends Controller
             ]);
         }
 
+        $faqContext = SkincareFaq::all(['topic', 'answer'])
+            ->map(fn($f) => "- {$f->topic}: {$f->answer}")
+            ->implode("\n");
+
         // ==========================================
         // 5. RESPONS INSTAN LANGSUNG DARI MYSQL (FALLBACK)
         // ==========================================
@@ -248,7 +358,7 @@ class BeautyChatController extends Controller
             $matchedProducts = Product::take(3)->get();
         }
 
-        $directReply = "Halo {$userName}! Berikut rekomendasi produk dari database katalog kami yang cocok untuk tipe kulit {$skinType}:\n\n";
+        $directReply = "Halo {$userName}! Berikut rekomendasi produk yang cocok untuk tipe kulit {$skinType}:\n\n";
         foreach ($matchedProducts as $item) {
             $directReply .= "- {$item->name} ({$item->category})\n";
             $directReply .= "  Bahan Utama: {$item->key_ingredients}\n";
