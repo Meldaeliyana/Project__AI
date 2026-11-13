@@ -22,6 +22,7 @@ class User extends Authenticatable
      *
      * @return array<string, string>
      */
+
     protected function casts(): array
     {
         return [
@@ -29,6 +30,13 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
+
+    protected $fillable = [
+    'name',
+    'email',
+    'password',
+    'role',    
+    ];
 
     /**
      * Relasi ke Profil Skincare (One-to-One)

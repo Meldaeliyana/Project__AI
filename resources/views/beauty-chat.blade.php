@@ -3,152 +3,217 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Beauty AI Butler</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>Beauty AI Butler — Smart Skincare & Helpdesk</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        @keyframes pulseDot {
-            0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
-            40% { opacity: 1; transform: scale(1.1); }
-        }
-        .dot-1 { animation: pulseDot 1.4s infinite ease-in-out; }
-        .dot-2 { animation: pulseDot 1.4s infinite ease-in-out 0.2s; }
-        .dot-3 { animation: pulseDot 1.4s infinite ease-in-out 0.4s; }
-    </style>
 </head>
-<body class="bg-pink-50 min-h-screen flex flex-col items-center p-4">
-    <div class="w-full max-w-2xl bg-white rounded-2xl shadow-lg flex flex-col h-[85vh]">
-        
-        <!-- Header -->
-        <div class="bg-pink-500 text-white p-4 rounded-t-2xl flex items-center justify-between shadow-sm">
-            <div>
-                <h1 class="text-xl font-bold tracking-wide">Beauty AI Butler</h1>
-                <p class="text-xs text-pink-100">Konsultan Skincare & Kecantikan Pribadi</p>
-            </div>
-            <span class="text-xs bg-pink-600/90 border border-pink-400 px-3 py-1 rounded-full font-medium">
-                Gemini Flash AI
-            </span>
-        </div>
+<body class="bg-rose-50/60 text-slate-800 h-screen flex flex-col">
 
-        <!-- Chat Box -->
-        <div id="chatBox" class="flex-1 p-4 overflow-y-auto space-y-4">
-            <div class="bg-pink-100 text-gray-800 p-3 rounded-2xl max-w-[80%] self-start text-sm shadow-sm">
-                Halo! Saya Beauty AI Butler. Ada yang bisa saya bantu terkait rutinitas skincare atau masalah kulitmu hari ini?
+    <!-- Header & Kartu Profil Kulit Real-Time -->
+    <header class="bg-white border-b border-rose-100 shadow-sm px-4 py-3">
+        <div class="max-w-5xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-lg font-bold text-rose-600 flex items-center gap-2">
+                        <span>✨ Beauty AI Butler</span>
+                    </h1>
+                    <p class="text-xs text-slate-500">
+                        Halo, <span class="font-semibold text-slate-700">{{ auth()->user()->name ?? 'Tamu' }}</span>
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-2 md:hidden">
+                    <a href="{{ url('/beauty-admin') }}" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg font-medium">
+                        Admin
+                    </a>
+                </div>
+            </div>
+
+            <!-- Kartu Profil Kulit (Otomatis Update Real-Time) -->
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <div class="bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-full">
+                    <span class="text-slate-500">Tipe Kulit:</span>
+                    <span id="profile-skin-type" class="font-semibold text-rose-700">
+                        {{ $profile && $profile->skin_type ? ucfirst($profile->skin_type) : 'Belum diatur' }}
+                    </span>
+                </div>
+                <div class="bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full">
+                    <span class="text-slate-500">Keluhan:</span>
+                    <span id="profile-concerns" class="font-semibold text-amber-700">
+                        {{ $profile && $profile->skin_concerns ? ucfirst($profile->skin_concerns) : 'Perawatan harian' }}
+                    </span>
+                </div>
+                <div class="bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-full">
+                    <span class="text-slate-500">Alergi:</span>
+                    <span id="profile-allergies" class="font-semibold text-purple-700">
+                        {{ $profile && $profile->allergies ? ucfirst($profile->allergies) : 'Tidak ada' }}
+                    </span>
+                </div>
+
+                @if(auth()->check() && auth()->user()->email === 'admin@beautybutler.test')
+                    <a href="{{ url('/beauty-admin') }}" class="bg-slate-800 hover:bg-slate-900 text-white px-3 py-1.5 rounded-lg font-medium transition">
+                        Dashboard Admin
+                    </a>
+                @endif   
             </div>
         </div>
+    </header>
 
-        <!-- Input Area -->
-        <form id="chatForm" class="p-4 border-t flex gap-2 bg-gray-50/50 rounded-b-2xl">
-            <input 
-                type="text" 
-                id="messageInput" 
-                placeholder="Tulis pertanyaan skincare kamu di sini..." 
-                class="flex-1 border border-pink-200 bg-white rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400 transition"
-                autocomplete="off"
-                required
-            >
-            <button 
-                type="submit" 
-                id="sendBtn"
-                class="bg-pink-500 hover:bg-pink-600 disabled:bg-pink-300 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-                <span id="btnText">Kirim</span>
-            </button>
-        </form>
-    </div>
+    <!-- Area Riwayat Chat -->
+    <main id="chat-box" class="flex-1 overflow-y-auto px-4 py-6">
+        <div id="chat-messages" class="max-w-3xl mx-auto space-y-4">
+            @if($messages->isEmpty())
+                <div class="flex justify-start">
+                    <div class="bg-white border border-rose-100 rounded-2xl rounded-tl-none px-4 py-3 shadow-sm max-w-xl text-sm leading-relaxed whitespace-pre-line">
+Halo {{ auth()->user()->name ?? 'Kak' }}! Selamat datang di Beauty AI Butler.
+
+Kamu bisa berkonsultasi mengenai tipe kulit, mencari produk sesuai budget, mengecek kecocokan bahan aktif, hingga melacak status pesanan. Ada yang bisa aku bantu hari ini?
+                    </div>
+                </div>
+            @else
+                @foreach($messages as $msg)
+                    @if($msg->sender === 'user')
+                        <div class="flex justify-end">
+                            <div class="bg-rose-600 text-white rounded-2xl rounded-tr-none px-4 py-3 shadow-sm max-w-xl text-sm leading-relaxed whitespace-pre-line">{{ $msg->message }}</div>
+                        </div>
+                    @else
+                        <div class="flex justify-start">
+                            <div class="bg-white border border-rose-100 text-slate-800 rounded-2xl rounded-tl-none px-4 py-3 shadow-sm max-w-xl text-sm leading-relaxed whitespace-pre-line">{{ $msg->message }}</div>
+                        </div>
+                    @endif
+                @endforeach
+            @endif
+        </div>
+    </main>
+
+    <!-- Quick Prompts & Form Input -->
+    <footer class="bg-white border-t border-rose-100 px-4 py-3">
+        <div class="max-w-3xl mx-auto space-y-2.5">
+            <!-- Tombol Pertanyaan Cepat -->
+            <div class="flex gap-2 overflow-x-auto pb-1 text-xs">
+                <button type="button" onclick="sendQuickPrompt('Kamu bisa apa aja?')" class="shrink-0 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-full transition">
+                    ✨ Fitur Butler
+                </button>
+                <button type="button" onclick="sendQuickPrompt('Tipe kulitku apa ya?')" class="shrink-0 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-full transition">
+                    🔍 Cek Tipe Kulit
+                </button>
+                <button type="button" onclick="sendQuickPrompt('Rekomendasi serum di bawah 100 ribu')" class="shrink-0 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-full transition">
+                    💰 Serum &lt; 100rb
+                </button>
+                <button type="button" onclick="sendQuickPrompt('Apa fungsi Niacinamide dan boleh digabung apa?')" class="shrink-0 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-full transition">
+                    🧪 Cek Niacinamide
+                </button>
+                <button type="button" onclick="sendQuickPrompt('Cek status pesanan terbaru saya')" class="shrink-0 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-full transition">
+                    📦 Lacak Pesanan
+                </button>
+            </div>
+
+            <!-- Input Pesan -->
+            <form id="chat-form" class="flex gap-2">
+                <input
+                    type="text"
+                    id="message-input"
+                    placeholder="Tulis keluhan kulit, budget produk, bahan aktif, atau nomor pesanan..."
+                    class="flex-1 border border-slate-300 focus:border-rose-500 focus:ring-2 focus:ring-rose-200 rounded-xl px-4 py-2.5 text-sm outline-none"
+                    required
+                    autocomplete="off"
+                >
+                <button
+                    type="submit"
+                    id="send-btn"
+                    class="bg-rose-600 hover:bg-rose-700 text-white font-semibold px-5 py-2.5 rounded-xl text-sm transition disabled:opacity-50"
+                >
+                    Kirim
+                </button>
+            </form>
+        </div>
+    </footer>
 
     <script>
-        const chatForm = document.getElementById('chatForm');
-        const messageInput = document.getElementById('messageInput');
-        const chatBox = document.getElementById('chatBox');
-        const sendBtn = document.getElementById('sendBtn');
-        const btnText = document.getElementById('btnText');
+        const chatBox = document.getElementById('chat-box');
+        const chatMessages = document.getElementById('chat-messages');
+        const chatForm = document.getElementById('chat-form');
+        const messageInput = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
 
-        chatForm.addEventListener('submit', async function (e) {
-            e.preventDefault();
-            const message = messageInput.value.trim();
-            if (!message) return;
+        function scrollToBottom() {
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+        scrollToBottom();
 
-            // Render bubble pesan user & kosongkan kolom input
-            appendBubble(message, 'user');
+        function appendBubble(sender, text) {
+            const wrapper = document.createElement('div');
+            wrapper.className = sender === 'user' ? 'flex justify-end' : 'flex justify-start';
+
+            const bubble = document.createElement('div');
+            bubble.className = sender === 'user'
+                ? 'bg-rose-600 text-white rounded-2xl rounded-tr-none px-4 py-3 shadow-sm max-w-xl text-sm leading-relaxed whitespace-pre-line'
+                : 'bg-white border border-rose-100 text-slate-800 rounded-2xl rounded-tl-none px-4 py-3 shadow-sm max-w-xl text-sm leading-relaxed whitespace-pre-line';
+            bubble.textContent = text;
+
+            wrapper.appendChild(bubble);
+            chatMessages.appendChild(wrapper);
+            scrollToBottom();
+            return bubble;
+        }
+
+        function updateProfileBadges(profile) {
+            if (!profile) return;
+            if (profile.skin_type) {
+                document.getElementById('profile-skin-type').textContent = profile.skin_type;
+            }
+            if (profile.skin_concerns) {
+                document.getElementById('profile-concerns').textContent = profile.skin_concerns;
+            }
+            if (profile.allergies) {
+                document.getElementById('profile-allergies').textContent = profile.allergies;
+            }
+        }
+
+        async function processMessage(text) {
+            if (!text.trim()) return;
+
+            appendBubble('user', text);
             messageInput.value = '';
-            
-            // Kunci input agar tidak spam selama request berjalan
             messageInput.disabled = true;
             sendBtn.disabled = true;
-            btnText.innerText = 'Meracik jawaban...';
 
-            // Tampilkan animasi loading bubble AI
-            const loadingBubbleId = appendLoadingBubble();
+            const loadingBubble = appendBubble('bot', 'Sedang menganalisis kebutuhan kulitmu...');
 
             try {
-                const response = await fetch("{{ route('beauty.chat.send') }}", {
+                const response = await fetch("{{ route('beauty.chat.send', [], false) ?? url('/beauty-chat/send') }}", {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json',
                         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
                     },
-                    body: JSON.stringify({ message: message })
+                    body: JSON.stringify({ message: text })
                 });
 
-                // Hapus bubble animasi loading sebelum menampilkan respons teks
-                removeLoadingBubble(loadingBubbleId);
-
                 const data = await response.json();
+                loadingBubble.textContent = data.reply || 'Maaf, terjadi kendala saat memproses permintaan.';
 
-                if (data.status === 'success') {
-                    appendBubble(data.reply, 'bot');
-                } else {
-                    // Tangani jika terjadi kendala dari server (membaca data.reply atau data.message)
-                    const errorMsg = data.reply || data.message || 'Respons server tidak sesuai.';
-                    appendBubble('Maaf, terjadi kendala: ' + errorMsg, 'bot');
+                if (data.profile) {
+                    updateProfileBadges(data.profile);
                 }
             } catch (error) {
-                removeLoadingBubble(loadingBubbleId);
-                appendBubble('Gagal terhubung ke server atau waktu proses habis.', 'bot');
+                loadingBubble.textContent = 'Koneksi terputus. Silakan coba kirim ulang pesan kamu.';
             } finally {
-                // Kembalikan form ke status aktif
                 messageInput.disabled = false;
                 sendBtn.disabled = false;
-                btnText.innerText = 'Kirim';
                 messageInput.focus();
+                scrollToBottom();
             }
+        }
+
+        chatForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            processMessage(messageInput.value);
         });
 
-        function appendBubble(text, sender) {
-            const div = document.createElement('div');
-            div.className = sender === 'user' 
-                ? 'bg-pink-500 text-white p-3 rounded-2xl max-w-[80%] ml-auto text-sm shadow-sm'
-                : 'bg-gray-100 text-gray-800 p-3.5 rounded-2xl max-w-[80%] mr-auto text-sm shadow-sm whitespace-pre-line leading-relaxed';
-            div.innerText = text;
-            chatBox.appendChild(div);
-            chatBox.scrollTop = chatBox.scrollHeight;
-        }
-
-        function appendLoadingBubble() {
-            const id = 'loading-' + Date.now();
-            const div = document.createElement('div');
-            div.id = id;
-            div.className = 'bg-gray-100 text-gray-500 p-3 rounded-2xl max-w-[45%] mr-auto text-xs shadow-sm flex items-center gap-1.5';
-            div.innerHTML = `
-                <span>Beauty Butler sedang berpikir</span>
-                <span class="inline-flex gap-1 ml-1">
-                    <span class="w-1.5 h-1.5 bg-pink-500 rounded-full dot-1"></span>
-                    <span class="w-1.5 h-1.5 bg-pink-500 rounded-full dot-2"></span>
-                    <span class="w-1.5 h-1.5 bg-pink-500 rounded-full dot-3"></span>
-                </span>
-            `;
-            chatBox.appendChild(div);
-            chatBox.scrollTop = chatBox.scrollHeight;
-            return id;
-        }
-
-        function removeLoadingBubble(id) {
-            const element = document.getElementById(id);
-            if (element) {
-                element.remove();
-            }
+        function sendQuickPrompt(text) {
+            processMessage(text);
         }
     </script>
 </body>
