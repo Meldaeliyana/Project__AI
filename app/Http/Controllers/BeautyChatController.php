@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use App\Models\BeautyProfile;
 use App\Models\ChatMessage;
 use App\Models\IngredientLibrary;
@@ -51,7 +53,8 @@ class BeautyChatController extends Controller
 
     public function sendMessage(Request $request)
     {
-        set_time_limit(60);
+        set_time_limit(300);
+        ini_set('max_execution_time', 300);
 
         $request->validate([
             'message' => 'required|string',
@@ -230,8 +233,8 @@ class BeautyChatController extends Controller
                     }
 
                     $resiInfo = $latestOrder->tracking_number
-                        ? "\n- No. Resi: " . $latestOrder->tracking_number
-                        : "\n- No. Resi: Sedang disiapkan tim gudang";
+                        ? "\nNo. Resi: " . $latestOrder->tracking_number
+                        : "\nNo. Resi: Sedang disiapkan tim gudang";
 
                     return $this->sendBotResponse(
                         $user,
@@ -330,7 +333,6 @@ class BeautyChatController extends Controller
         $concerns = $profile->skin_concerns ?? 'perawatan harian';
         $allergies = $profile->allergies ?? 'tidak ada';
 
-        // Deteksi kategori yang diminta user
         $requestedCategory = null;
         $categoriesMap = [
             'cleanser'    => 'Cleanser',
@@ -355,15 +357,13 @@ class BeautyChatController extends Controller
             }
         }
 
-        // Deteksi batas budget (misal: "di bawah 100 ribu", "maksimal 50rb", "under 80000")
         $maxBudget = null;
-        if (preg_match('/(\d+)\s*(rb|ribu)/i', $msgLower, $matches)) {
+        if (preg_match('/(\d+)\s*(rb|ribu|k)/i', $msgLower, $matches)) {
             $maxBudget = (int) $matches[1] * 1000;
-        } elseif (preg_match('/(bawah|maksimal|under|kurang dari)\s*rp\.?\s*(\d{4,6})/i', $msgLower, $matches)) {
+        } elseif (preg_match('/(bawah|maksimal|under|kurang dari)\s*rp\.?\s*(\d{4,7})/i', $msgLower, $matches)) {
             $maxBudget = (int) $matches[2];
         }
 
-        // Bangun Query Terstruktur untuk Retrieval
         $productQuery = Product::query();
         if ($requestedCategory) {
             $productQuery->where('category', $requestedCategory);
@@ -387,91 +387,82 @@ class BeautyChatController extends Controller
             $filteredProducts = $productQuery->get();
         }
 
-        $productsList = ($filteredProducts->isNotEmpty() ? $filteredProducts : Product::all())
-            ->map(function ($p) {
-                $hargaFormatted = 'Rp ' . number_format($p->price, 0, ',', '.');
-                return "- {$p->name} | Kategori: {$p->category} | Cocok: {$p->suitable_for} | Bahan: {$p->key_ingredients} | Harga: {$hargaFormatted} | Info: {$p->description}";
-            })->implode("\n");
-
         // ==========================================
-        // 4. KONEKSI CEPAT KE GEMINI (SINGLE CALL + MEMORI)
+        // 3.5. FAST-PATH RAG MYSQL (INSTAN < 0.5 DETIK)
         // ==========================================
-        $apiKey = env('GEMINI_API_KEY') ?: config('gemini.api_key');
-        if (empty($apiKey)) {
-            $envPath = base_path('.env');
-            if (file_exists($envPath)) {
-                $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-                foreach ($lines as $line) {
-                    if (str_starts_with(trim($line), 'GEMINI_API_KEY=')) {
-                        $parts = explode('=', $line, 2);
-                        if (isset($parts[1])) {
-                            $apiKey = trim($parts[1], " \t\n\r\0\x0B\"'");
-                            break;
-                        }
-                    }
-                }
+        if (preg_match('/(rekomendasi|cari|produk|serum|moisturizer|pelembab|pelembap|sunscreen|cleanser|toner|essence|masker|dibawah|di bawah|budget|harga)/i', $msgLower)) {
+            $topProducts = $filteredProducts->take(3);
+            if ($topProducts->isEmpty()) {
+                $topProducts = Product::take(3)->get();
             }
+
+            $filterInfo = [];
+            if ($requestedCategory) $filterInfo[] = "kategori {$requestedCategory}";
+            if ($maxBudget) $filterInfo[] = "budget maksimal Rp " . number_format($maxBudget, 0, ',', '.');
+            $filterText = !empty($filterInfo) ? " (" . implode(', ', $filterInfo) . ")" : "";
+
+            $directReply = "Halo {$userName}! Berikut rekomendasi produk yang cocok untuk tipe kulit {$skinType}{$filterText}:\n\n";
+            foreach ($topProducts as $item) {
+                $directReply .= "- {$item->name} ({$item->category})\n";
+                $directReply .= "  Bahan Utama: {$item->key_ingredients}\n";
+                $directReply .= "  Kecocokan: {$item->suitable_for}\n";
+                $directReply .= "  Harga: Rp " . number_format($item->price, 0, ',', '.') . "\n";
+                $directReply .= "  Detail: {$item->description}\n\n";
+            }
+            $directReply .= "Pengingat: Selalu lakukan patch test di area bawah rahang selama 24 jam sebelum pemakaian rutin.";
+
+            return $this->sendBotResponse($user, $directReply);
         }
 
+        // ==========================================
+        // 4. KONEKSI LOKAL KE OLLAMA (RINGAN & CEPAT 3-6 DETIK)
+        // ==========================================
         $aiReply = null;
 
-        if (!empty($apiKey)) {
-            $recentHistory = $user
-                ? ChatMessage::where('user_id', $user->id)->latest()->take(6)->get()->reverse()
-                    ->map(fn($m) => ($m->sender === 'user' ? 'User' : 'Asisten') . ': ' . $m->message)
-                    ->implode("\n")
-                : '';
+        try {
+            $ollamaHost  = rtrim(env('OLLAMA_HOST', 'http://127.0.0.1:11434'), '/');
+            $ollamaModel = env('OLLAMA_MODEL', 'qwen2.5:1.5b');
 
-            $budgetNote = $maxBudget ? "Batas Budget User: Maksimal Rp " . number_format($maxBudget, 0, ',', '.') . "\n" : "";
+            // Ambil maksimal 3 produk saja agar prompt ringan & cepat diproses laptop
+            $shortCatalog = ($filteredProducts->isNotEmpty() ? $filteredProducts->take(3) : Product::take(3)->get())
+                ->map(fn($p) => "{$p->name} (Rp " . number_format($p->price, 0, ',', '.') . ", bahan: {$p->key_ingredients})")
+                ->implode('; ');
 
-            $systemInstruction = "Kamu adalah Beauty AI Butler, konsultan skincare cerdas untuk {$userName}.\n"
-                . "Profil Tersimpan Pengguna: Tipe Kulit={$skinType}, Masalah={$concerns}, Alergi={$allergies}.\n"
-                . $budgetNote . "\n"
-                . "RIWAYAT PERCAKAPAN TERAKHIR:\n{$recentHistory}\n\n"
-                . "KATALOG PRODUK YANG SUDAH DISARING SESUAI PROFIL & BUDGET:\n"
-                . "{$productsList}\n\n"
-                . "Aturan Jawaban:\n"
-                . "- WAJIB utamakan merekomendasikan produk dari KATALOG PRODUK di atas.\n"
-                . "- Jelaskan nama produk, alasan kecocokan dengan tipe kulit {$skinType}, bahan aktif, dan rincian harga.\n"
-                . "- DILARANG memakai tanda bintang (* atau **). Gunakan teks biasa dan tanda strip (-).\n"
-                . "- Berikan catatan singkat untuk selalu patch test di bawah rahang sebelum pemakaian.";
+            $systemInstruction = "Kamu Beauty AI Butler untuk {$userName}. Profil kulit: {$skinType}, keluhan: {$concerns}, alergi: {$allergies}. "
+                . "Contoh produk toko: {$shortCatalog}. "
+                . "Jawab dalam Bahasa Indonesia yang ramah, ringkas maksimal 3 poin singkat dengan tanda strip (-), tanpa tanda bintang.";
 
-            $requestBody = [
-                'contents' => [
-                    [
-                        'role' => 'user',
-                        'parts' => [
-                            ['text' => $systemInstruction . "\n\nPertanyaan Saat Ini: " . $userMessage]
-                        ]
-                    ]
-                ],
-                'generationConfig' => [
-                    'temperature'     => 0.7,
-                    'maxOutputTokens' => 4096,
-                ]
-            ];
+            $response = Http::timeout(120)
+                ->connectTimeout(5)
+                ->post("{$ollamaHost}/api/chat", [
+                    'model'      => $ollamaModel,
+                    'stream'     => false,
+                    'keep_alive' => '60m',
+                    'messages'   => [
+                        [
+                            'role'    => 'system',
+                            'content' => $systemInstruction,
+                        ],
+                        [
+                            'role'    => 'user',
+                            'content' => $userMessage,
+                        ],
+                    ],
+                    'options'    => [
+                        'temperature' => 0.5,
+                        'num_predict' => 180,
+                        'num_ctx'     => 1024,
+                        'num_thread'  => 4,
+                    ],
+                ]);
 
-            $tempPayloadFile = tempnam(sys_get_temp_dir(), 'gemini_payload_');
-            file_put_contents($tempPayloadFile, json_encode($requestBody, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-            $escapedFile = escapeshellarg($tempPayloadFile);
-
-            $model = 'gemini-2.5-flash';
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . trim($apiKey);
-            $escapedUrl = escapeshellarg($url);
-
-            $command = "curl.exe -4 -k --connect-timeout 2 --max-time 4 -s -X POST {$escapedUrl} -H \"Content-Type: application/json\" --data-binary @{$escapedFile}";
-            $rawResponse = shell_exec($command);
-
-            if (!empty($rawResponse)) {
-                $json = json_decode($rawResponse, true);
-                if (isset($json['candidates'][0]['content']['parts'][0]['text'])) {
-                    $aiReply = $json['candidates'][0]['content']['parts'][0]['text'];
-                }
+            if ($response->successful()) {
+                $aiReply = $response->json('message.content');
+            } else {
+                Log::error('Ollama HTTP Error: ' . $response->body());
             }
-
-            if (file_exists($tempPayloadFile)) {
-                @unlink($tempPayloadFile);
-            }
+        } catch (\Throwable $e) {
+            Log::error('Ollama Exception: ' . $e->getMessage());
         }
 
         if ($aiReply) {
@@ -487,12 +478,7 @@ class BeautyChatController extends Controller
             $topProducts = Product::take(3)->get();
         }
 
-        $filterInfo = [];
-        if ($requestedCategory) $filterInfo[] = "kategori {$requestedCategory}";
-        if ($maxBudget) $filterInfo[] = "budget maksimal Rp " . number_format($maxBudget, 0, ',', '.');
-        $filterText = !empty($filterInfo) ? " (" . implode(', ', $filterInfo) . ")" : "";
-
-        $directReply = "Halo {$userName}! Berikut rekomendasi produk yang cocok untuk tipe kulit {$skinType}{$filterText}:\n\n";
+        $directReply = "Halo {$userName}! Berikut rekomendasi produk yang cocok untuk tipe kulit {$skinType}:\n\n";
         foreach ($topProducts as $item) {
             $directReply .= "- {$item->name} ({$item->category})\n";
             $directReply .= "  Bahan Utama: {$item->key_ingredients}\n";
