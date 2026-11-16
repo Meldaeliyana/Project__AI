@@ -22,20 +22,19 @@ class AuthenticatedSessionController extends Controller
     /**
      * Handle an incoming authentication request.
      */
-    
     public function store(LoginRequest $request): RedirectResponse
     {
         $request->authenticate();
 
         $request->session()->regenerate();
 
-        // Jika yang login adalah Admin, langsung arahkan ke Dashboard Admin
-        if ($request->user()->email === 'admin@beautybutler.test') {
+        // Jika yang login adalah Admin, arahkan ke Dashboard Admin
+        if ($request->user()->role === 'admin' || $request->user()->email === 'admin@beautybutler.test') {
             return redirect('/beauty-admin');
         }
 
-        // Jika pelanggan biasa, langsung arahkan ke halaman Chat
-        return redirect('/beauty-chat');
+        // Jika pelanggan biasa, arahkan ke halaman Dashboard (tidak langsung ke chat)
+        return redirect('/dashboard');
     }
 
     /**
