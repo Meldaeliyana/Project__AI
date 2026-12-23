@@ -83,7 +83,10 @@ class IngredientLibrarySeeder extends Seeder
         ];
 
         foreach ($ingredients as $item) {
-            IngredientLibrary::updateOrCreate(['name' => $item['name']], $item);
+            $record = IngredientLibrary::updateOrCreate(['name' => $item['name']], $item);
+            $record->created_at = now();
+            $record->updated_at = now();
+            $record->save();
         }
     }
 }

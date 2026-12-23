@@ -22,8 +22,8 @@ class DatabaseSeeder extends Seeder
 
         // 2. Buat atau perbarui test user jika belum ada
         User::firstOrCreate(
-            ['email' => 'test@example.com'],
-            ['name' => 'Test User', 'password' => bcrypt('password')]
+            ['email' => 'melda@gmail.com'],
+            ['name' => 'Melda Eliyana', 'password' => bcrypt('password123')]
         );
     }
 }

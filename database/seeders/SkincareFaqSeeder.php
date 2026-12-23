@@ -72,8 +72,11 @@ class SkincareFaqSeeder extends Seeder
             ],
         ];
 
-        foreach ($faqs as $faq) {
-            SkincareFaq::updateOrCreate(['topic' => $faq['topic']], $faq);
+                foreach ($faqs as $faq) {
+            $record = SkincareFaq::updateOrCreate(['topic' => $faq['topic']], $faq);
+            $record->created_at = now();
+            $record->updated_at = now();
+            $record->save();
         }
     }
 }

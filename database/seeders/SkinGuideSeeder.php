@@ -42,8 +42,11 @@ class SkinGuideSeeder extends Seeder
             ],
         ];
 
-        foreach ($guides as $guide) {
-            SkinGuide::updateOrCreate(['skin_type' => $guide['skin_type']], $guide);
+                foreach ($guides as $guide) {
+            $record = SkinGuide::updateOrCreate(['skin_type' => $guide['skin_type']], $guide);
+            $record->created_at = now();
+            $record->updated_at = now();
+            $record->save();
         }
     }
 }

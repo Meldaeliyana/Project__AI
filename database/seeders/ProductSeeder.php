@@ -423,8 +423,11 @@ class ProductSeeder extends Seeder
             ],
         ];
 
-        foreach ($products as $item) {
-            Product::updateOrCreate(['name' => $item['name']], $item);
+                foreach ($products as $item) {
+            $product = Product::updateOrCreate(['name' => $item['name']], $item);
+            $product->created_at = now();
+            $product->updated_at = now();
+            $product->save();
         }
     }
 }
