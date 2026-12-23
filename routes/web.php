@@ -34,6 +34,12 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/beauty-admin/reply', [BeautyChatController::class, 'adminReply'])->name('beauty.admin.reply');
         Route::post('/beauty-admin/order-status', [BeautyChatController::class, 'updateOrderStatus'])->name('beauty.admin.order');
         Route::post('/beauty-admin/product', [BeautyChatController::class, 'storeProduct'])->name('beauty.admin.product');
+        Route::put('/beauty-admin/product/{id}', [BeautyChatController::class, 'updateProduct'])->name('beauty.admin.product.update');
+        Route::delete('/beauty-admin/product/{id}', [BeautyChatController::class, 'destroyProduct'])->name('beauty.admin.product.destroy');
+        Route::post('/beauty-admin/products', [BeautyChatController::class, 'storeProduct'])->name('beauty.admin.products.store');
+        Route::post('/beauty-admin/skin-guides', [BeautyChatController::class, 'storeSkinGuide'])->name('beauty.admin.skin-guides.store');
+        Route::post('/beauty-admin/ingredients', [BeautyChatController::class, 'storeIngredient'])->name('beauty.admin.ingredients.store');
+        Route::post('/beauty-admin/faqs', [BeautyChatController::class, 'storeFaq'])->name('beauty.admin.faqs.store');
     });
 });
 
