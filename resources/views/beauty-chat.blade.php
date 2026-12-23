@@ -178,7 +178,7 @@ Kamu bisa berkonsultasi mengenai tipe kulit, mencari produk sesuai budget, menge
             messageInput.disabled = true;
             sendBtn.disabled = true;
 
-            const loadingBubble = appendBubble('bot', 'Sedang menganalisis kebutuhan kulitmu...');
+            const loadingBubble = appendBubble('bot', 'Sedang menganalisis...');
 
             try {
                 const response = await fetch("{{ route('beauty.chat.send', [], false) ?? url('/beauty-chat/send') }}", {
