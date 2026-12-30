@@ -1,58 +1,115 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+<div align="center">
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+# 💄 Beauty AI Butler — Skincare Consultation & Omnidesk Helpdesk
 
-## About Laravel
+**Aplikasi Web Konsultasi Skincare, Filter Katalog MySQL, Knowledge Base 4-in-1 & Integrasi AI Lokal (Ollama)**
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+![PHP](https://img.shields.io/badge/PHP-8.x-4F5B93?style=for-the-badge&logo=php&logoColor=white)
+![Laravel](https://img.shields.io/badge/Laravel-Framework-FF2D20?style=for-the-badge&logo=laravel&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-Asia%2FJakarta-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
+![Blade](https://img.shields.io/badge/Blade-Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-Local_AI-111827?style=for-the-badge)
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+</div>
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Learning Laravel
+## 📌 Tentang Proyek
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+**Beauty AI Butler** adalah aplikasi konsultasi kecantikan dan layanan pelanggan berbasis **Laravel** yang menggabungkan *fast-path query* katalog **MySQL**, *domain guardrail* di awal alur percakapan, manajemen **Knowledge Base 4-in-1**, serta respons percakapan melalui **Ollama** lokal dengan sinkronisasi zona waktu **Asia/Jakarta (WIB)**.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+---
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+## 🔑 Akun Pengujian (Demo Accounts)
 
-## Agentic Development
+Untuk langsung menguji seluruh fitur pada sisi pelanggan (`/beauty-chat`) maupun panel pengelolaan Knowledge Base 4-in-1 (`/beauty-admin`) setelah menjalankan migrasi dan seeder, silakan masuk menggunakan kredensial berikut:
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+| Role | Email | Password | Akses Utama |
+| :--- | :--- | :--- | :--- |
+| **Admin** | `admin@beautybutler.test` | `password123` | Panel admin (`/beauty-admin`), kelola Produk, Tipe Kulit, Bahan Aktif & FAQ |
+| **Pengguna** | `melda@gmail.com` | `password123` | Konsultasi skincare (`/beauty-chat`), rekomendasi budget, cek pesanan & tiket |
 
-```bash
-composer require laravel/boost --dev
+> *Pengguna baru juga dapat mendaftarkan akun secara mandiri melalui menu **Register** pada halaman beranda.*
 
-php artisan boost:install
+---
+
+## ✨ Fitur Utama
+
+1. **💬 Konsultasi & Deteksi Profil Kulit (`/beauty-chat`)**
+   * Mendeteksi tipe kulit, keluhan, dan alergi dari percakapan lalu menyimpannya ke profil pengguna.
+2. **🛍️ Rekomendasi Produk Berbasis Budget & Alergi**
+   * Memfilter produk dari database MySQL sesuai batas anggaran dan menghindari bahan alergi yang tercatat.
+3. **🧪 Kamus Bahan Aktif & Edukasi Skincare**
+   * Menjawab pertanyaan fungsi bahan aktif, keamanan untuk ibu hamil, serta urutan pemakaian harian.
+4. **🎫 Layanan Pesanan, Tiket & Domain Guardrail**
+   * Cek/kelola status pesanan, buat tiket keluhan, serta menolak pertanyaan di luar konteks skincare secara sopan.
+5. **🛠️ Panel Admin & Knowledge Base 4-in-1 (`/beauty-admin`)**
+   * Kelola **Produk Skincare**, **Panduan Tipe Kulit**, **Bahan Aktif**, dan **FAQ/Edukasi** dengan format Rupiah otomatis, urutan `latest()`, stempel waktu **WIB**, serta modal Edit/Hapus.
+
+---
+
+## 🏗️ Struktur Direktori Proyek
+
+```text
+beauty-ai-butler/
+├── app/
+│   └── Http/
+│       └── Controllers/
+│           └── BeautyChatController.php   # Logika chat AI, guardrail, CRUD admin & profil
+├── bootstrap/                             # Inisialisasi & cache framework Laravel
+├── config/
+│   └── app.php                            # Konfigurasi aplikasi & zona waktu Asia/Jakarta (WIB)
+├── database/
+│   ├── factories/                         # Factory data pengujian
+│   ├── migrations/                        # Skema tabel MySQL
+│   └── seeders/                           # ProductSeeder, SkinGuideSeeder, IngredientLibrarySeeder, SkincareFaqSeeder
+├── public/                                # Entry point index.php & aset statis publik
+├── resources/
+│   └── views/                             # beauty-chat.blade.php, beauty-admin.blade.php & layout Blade
+├── routes/
+│   └── web.php                            # Rute chat pelanggan, autentikasi & panel admin
+├── storage/                               # Log aplikasi (laravel.log), cache & file sementara
+├── tests/                                 # Pengujian otomatis
+├── .env.example                           # Template konfigurasi (file .env asli tidak diunggah)
+└── README.md                              # Dokumentasi proyek
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+---
 
-## Contributing
+## 🗄️ Komponen Data Utama (MySQL)
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+| Kelompok Data | Sumber / Lokasi | Fungsi |
+| :--- | :--- | :--- |
+| **Produk Skincare** | `migrations` & `ProductSeeder` | Katalog produk, kategori, harga numerik, kecocokan kulit & bahan. |
+| **Panduan Tipe Kulit** | `migrations` & `SkinGuideSeeder` | Kata kunci, ciri-ciri, dan saran perawatan tipe kulit. |
+| **Kamus Bahan Aktif** | `migrations` & `IngredientLibrarySeeder` | Manfaat bahan, kombinasi aman/dihindari, dan catatan ibu hamil. |
+| **FAQ & Edukasi** | `migrations` & `SkincareFaqSeeder` | Jawaban terstruktur untuk pertanyaan umum & rutinitas. |
+| **Profil, Pesanan & Tiket** | `migrations` & `BeautyChatController` | Preferensi kulit pengguna, status pesanan, riwayat chat & tiket bantuan. |
 
-## Code of Conduct
+---
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## 🚀 Cara Menjalankan di Komputer Lokal
 
-## Security Vulnerabilities
+```bash
+# 1. Clone repositori
+git clone [https://github.com/Meldaeliyana/Project__AI.git](https://github.com/Meldaeliyana/Project__AI.git)
+cd Project__AI
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+# 2. Instal dependensi PHP
+composer install
 
-## License
+# 3. Salin konfigurasi lingkungan (jangan mengunggah .env ke GitHub)
+copy .env.example .env
+php artisan key:generate
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+# 4. Buat database MySQL di Laragon/HeidiSQL lalu sesuaikan DB_* di .env
+# 5. Jalankan migrasi & seeder
+php artisan migrate --seed
+
+# 6. Jalankan server (pastikan Ollama aktif jika memakai respons AI lokal)
+php artisan serve
+```
+
+> **Catatan keamanan:** File `.env` asli sengaja tidak disertakan di repositori karena berisi kredensial lokal; gunakan `.env.example` sebagai acuan saat setup.
+
+---
